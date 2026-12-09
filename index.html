@@ -354,7 +354,7 @@ function renderAcc(a){const p=proj(a),ty=TY(a.type);
   v.querySelectorAll('.card:not(#tabc):not(#opsc) [data-op]').forEach(b=>b.onclick=()=>openOp(b.dataset.op,a));
   const c=$('tabc');c.innerHTML=tab==='dep'?tabDep(a):opsList(a);
   $('bstrip').onclick=e=>{const bu=e.target.closest('[data-bud]');if(bu){sheetBudView(a,cfg.budgets.find(b=>b.id===bu.dataset.bud));return}if(e.target.closest('#newbud'))sheetBud(a,null)};
-  c.onclick=e=>{const g=e.target.closest('[data-g]');if(g){const id=g.dataset.g;if(g.closest('svg'))focusG=focusG===id?null:id;else{openG.has(id)?openG.delete(id):openG.add(id);focusG=openG.has(id)?id:null}renderAcc(a);return}
+  c.onclick=e=>{const dm=e.target.closest('[data-dm]');if(dm){depMode=dm.dataset.dm;try{localStorage.setItem('flouze-depmode',depMode)}catch(_){}focusG=null;renderAcc(a);return}const g=e.target.closest('[data-g]');if(g){const id=g.dataset.g;if(g.closest('svg'))focusG=focusG===id?null:id;else{openG.has(id)?openG.delete(id):openG.add(id);focusG=openG.has(id)?id:null}renderAcc(a);return}
     const op=e.target.closest('[data-op]');if(op){openOp(op.dataset.op,a);return}
     const vo=e.target.closest('[data-vop]');if(vo){const[r,k]=vo.dataset.vop.split('|');sheetRec(r,k);return}
     const bu=e.target.closest('[data-bud]');if(bu){sheetBudView(a,cfg.budgets.find(b=>b.id===bu.dataset.bud));return}
@@ -368,21 +368,29 @@ function opRow(t,a){const out=t.k==='dep'||(t.k==='vir'&&t.acc===a.id);let lab,c
   return`<button class="row" ${t.virtual?`data-vop="${esc(t.r)}|${esc(t.d.slice(0,7))}"`:`data-op="${esc(t.id)}"`}>${t.r&&prev?REC_ICO:`<i class="dot" style="background:${col}"></i>`}<div><div>${esc(t.l||lab)}${t.r?`<span class="tag${prev?' rec':''}">tous les mois</span>`:''}${prev?'<span class="tag">prévu</span>':''}</div><div class="mut">${esc(dShort(t.d))}${t.l?' · '+esc(lab):''}</div></div><span class="num ${out?'':'pos'}">${out?'−':'+'} ${eur(t.a)}</span></button>`}
 const REC_ICO='<span class="rico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12V9a3 3 0 0 1 3-3h13l-3-3M20 12v3a3 3 0 0 1-3 3H4l3 3"/></svg></span>';
 function arc(a0,a1,r){const P=a=>[Math.sin(a)*r,-Math.cos(a)*r],[x0,y0]=P(a0),[x1,y1]=P(a1);return`M0 0L${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1-a0>Math.PI?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}Z`}
+let depMode='g';try{depMode=localStorage.getItem('flouze-depmode')==='c'?'c':'g'}catch(_){}
+const shade=(hex,i,n)=>{if(n<2||!/^#[0-9a-f]{6}$/i.test(hex))return hex;const f=i/n*0.55,v=parseInt(hex.slice(1),16);return'#'+[v>>16,(v>>8)&255,v&255].map(x=>Math.round(x+(255-x)*f).toString(16).padStart(2,'0')).join('')};
 function tabDep(a){const fut=vm>curM;const byC={},plan={};let tot=0,ptot=0;
   txOfMonth(vm).forEach(t=>{if(t.k==='dep'&&t.acc===a.id){const v=+t.a;byC[t.c]=(byC[t.c]||0)+v;tot+=v;if(t.virtual||t.d>today){plan[t.c]=(plan[t.c]||0)+v;ptot+=v}}});
   const byG={};for(const c in byC){const g=CAT[c]?.g||'autre';byG[g]=(byG[g]||0)+byC[c]}
-  const pk=shiftM(vm,-1),pG={};let pAny=false;txOfMonth(pk).forEach(t=>{if(t.k==='dep'&&t.acc===a.id){const g=CAT[t.c]?.g||'autre';pG[g]=(pG[g]||0)+ +t.a;pAny=true}});
+  const pk=shiftM(vm,-1),pG={},pC={};let pAny=false;txOfMonth(pk).forEach(t=>{if(t.k==='dep'&&t.acc===a.id){const g=CAT[t.c]?.g||'autre',v=+t.a;pG[g]=(pG[g]||0)+v;pC[t.c]=(pC[t.c]||0)+v;pAny=true}});
+  const dl=(cur,prev)=>{if(!pAny)return'';const d=(cur||0)-(prev||0);if(!prev)return'<small class="dl up">nouveau</small>';if(Math.abs(d)<1)return'<small class="dl">=</small>';return`<small class="dl ${d>0?'up':'dn'}">${d>0?'↑':'↓'} ${e0(Math.abs(d))}</small>`};
   const dlt=id=>{if(!pAny)return'';const d=(byG[id]||0)-(pG[id]||0);if(!pG[id])return'<small class="dl up">nouveau</small>';if(Math.abs(d)<1)return'<small class="dl">=</small>';return`<small class="dl ${d>0?'up':'dn'}">${d>0?'↑':'↓'} ${e0(Math.abs(d))}</small>`};
   const gs=GROUPS.filter(g=>byG[g.id]).sort((x,y)=>byG[y.id]-byG[x.id]);
+  const mtx=txOfMonth(vm);let items=gs.map(g=>({k:g.id,n:g.n,c:g.c,v:byG[g.id]}));
+  if(depMode==='c'){items=[];gs.forEach(g=>{const cs=Object.keys(byC).filter(id=>(CAT[id]?.g||'autre')===g.id).sort((x,y)=>byC[y]-byC[x]);cs.forEach((id,i)=>items.push({k:'c:'+id,id,n:CAT[id]?.n||'Autre',c:shade(g.c,i,cs.length),v:byC[id],fam:g.n}))})}
+  const byK={};items.forEach(x=>byK[x.k]=x.v);
+  const catList=depMode!=='c'?'':[...items].sort((x,y)=>y.v-x.v).map(x=>{const ops=mtx.filter(t=>t.k==='dep'&&t.acc===a.id&&t.c===x.id).sort((p,q)=>q.d.localeCompare(p.d)),b=cfg.budgets.find(y=>y.acc===a.id&&y.cat===x.id),pl=plan[x.id];
+    return`<div class="grp ${openG.has(x.k)?'open':''}"><button data-g="${esc(x.k)}" aria-expanded="${openG.has(x.k)}"><i style="background:${x.c}"></i><span>${esc(x.n)} ${dl(x.v,pC[x.id])}<span class="mut" style="display:block;font-size:12px;line-height:1.3">${esc(x.fam)} · ${CAT[x.id]?.f?'fixe':'variable'}${b?' · budget '+esc(e0(monthAmt(b,vm))):''}${pl?' · '+(pl>=x.v-0.005?'prévu':'dont '+esc(e0(pl))+' prévus'):''}</span></span><b class="num">${eur(x.v)}</b><span class="mut num" style="text-align:right">${Math.round(x.v/tot*100)} %</span><span class="chev">›</span></button><div class="sub" style="padding-left:0">${ops.map(t=>opRow(t,a)).join('')}</div></div>`}).join('');
   let svg='';if(!tot)svg='<circle r="100" fill="var(--soft)"/><circle r="58" fill="var(--card)"/><text y="6" text-anchor="middle" fill="var(--mut)" font-size="15">Aucune dépense</text>';
-  else{let an=0;gs.forEach(g=>{const da=byG[g.id]/tot*2*Math.PI,on=focusG===g.id?'on':'';svg+=gs.length===1?`<circle r="100" fill="${g.c}" data-g="${g.id}" class="${on}"/>`:`<path d="${arc(an,an+da,100)}" fill="${g.c}" stroke="var(--card)" stroke-width="1.5" data-g="${g.id}" class="${on}"/>`;an+=da});
-    const fg=focusG&&byG[focusG]?GROUPS.find(g=>g.id===focusG):null;
-    svg+=`<circle r="56" fill="var(--card)"/><text y="-2" text-anchor="middle" fill="var(--ink)" font-size="21" font-weight="700">${esc(e0(fg?byG[fg.id]:tot))}</text><text y="18" text-anchor="middle" fill="var(--mut)" font-size="11">${esc(fg?fg.n:'ce mois-ci')}</text>`}
-  const list=gs.map(g=>{const subs=g.cats.filter(([id])=>byC[id]).map(([id,n,f])=>{const b=cfg.budgets.find(x=>x.acc===a.id&&x.cat===id);
+  else{let an=0;items.forEach(x=>{const da=x.v/tot*2*Math.PI,on=focusG===x.k?'on':'';svg+=items.length===1?`<circle r="100" fill="${x.c}" data-g="${esc(x.k)}" class="${on}"/>`:`<path d="${arc(an,an+da,100)}" fill="${x.c}" stroke="var(--card)" stroke-width="1.5" data-g="${esc(x.k)}" class="${on}"/>`;an+=da});
+    const fg=focusG&&byK[focusG]?items.find(x=>x.k===focusG):null;
+    svg+=`<circle r="56" fill="var(--card)"/><text y="-2" text-anchor="middle" fill="var(--ink)" font-size="21" font-weight="700">${esc(e0(fg?fg.v:tot))}</text><text y="18" text-anchor="middle" fill="var(--mut)" font-size="11">${esc(fg?fg.n:'ce mois-ci')}</text>`}
+  const list=depMode==='c'?catList:gs.map(g=>{const subs=g.cats.filter(([id])=>byC[id]).map(([id,n,f])=>{const b=cfg.budgets.find(x=>x.acc===a.id&&x.cat===id);
       return`<div class="l"><span>${esc(n)}<span class="tag">${f?'fixe':'variable'}</span>${plan[id]?`<span class="tag">${plan[id]>=byC[id]-0.005?'prévu':'dont '+e0(plan[id])+' prévus'}</span>`:''}</span><span class="num">${eur(byC[id])}${b?` <span class="mut">/ ${e0(monthAmt(b,vm))}</span>`:''}</span></div>`}).join('');
     return`<div class="grp ${openG.has(g.id)?'open':''}"><button data-g="${g.id}" aria-expanded="${openG.has(g.id)}"><i style="background:${g.c}"></i><span>${esc(g.n)} ${dlt(g.id)}</span><b class="num">${eur(byG[g.id])}</b><span class="mut num" style="text-align:right">${Math.round(byG[g.id]/tot*100)} %</span><span class="chev">›</span></button><div class="sub">${subs}</div></div>`}).join('');
-  return`<div class="mut" style="text-align:center;margin-bottom:2px">Toutes les dépenses de ${esc(mName(vm))}${ptot?' · dont '+eur(ptot,0)+' à venir':''}${pAny?`<br><span style="font-size:12px">↑ ↓ = par rapport à ${esc(mName(pk).split(' ')[0])} (${eur(Object.values(pG).reduce((x,y)=>x+y,0),0)} au total)</span>`:''}</div>
-   <svg class="pie ${focusG&&byG[focusG]?'f':''}" viewBox="-110 -110 220 220" role="img" aria-label="Camembert des dépenses par famille">${svg}</svg>
+  return`${tot?`<div class="seg" role="group" aria-label="Regrouper les dépenses" style="margin-bottom:10px"><button type="button" data-dm="g" aria-pressed="${depMode!=='c'}">Par famille</button><button type="button" data-dm="c" aria-pressed="${depMode==='c'}">Par catégorie</button></div>`:''}<div class="mut" style="text-align:center;margin-bottom:2px">Toutes les dépenses de ${esc(mName(vm))}${ptot?' · dont '+eur(ptot,0)+' à venir':''}${pAny?`<br><span style="font-size:12px">↑ ↓ = par rapport à ${esc(mName(pk).split(' ')[0])} (${eur(Object.values(pG).reduce((x,y)=>x+y,0),0)} au total)</span>`:''}</div>
+   <svg class="pie ${focusG&&byK[focusG]?'f':''}" viewBox="-110 -110 220 220" role="img" aria-label="Camembert des dépenses par ${depMode==='c'?'catégorie':'famille'}">${svg}</svg>
    ${list||`<div class="empty">Aucune dépense ce mois-ci.<br><button id="newdep" style="margin-top:10px">+ Nouvelle dépense</button></div>`}`}
 function budStrip(a){const bs=cfg.budgets.filter(b=>b.acc===a.id);const k=vm,isCur=k===curM,kEnd=pEnd(k);
   const cards=bs.map(b=>{const c=CAT[b.cat]||{n:'?',c:'#999'},mA=monthAmt(b,k),ref=isCur?today:kEnd;
@@ -712,7 +720,7 @@ function subscribe(){if(unsub){try{unsub()}catch(_){}unsub=null}
 window.addEventListener('hashchange',()=>{tab='ops';vm=curM;openG.clear();focusG=null;showAll=false;route();window.scrollTo(0,0)});
 $('view').innerHTML='<div class="head"><div class="center"><small>Chargement…</small></div></div>';
 // ---------- mise à jour automatique (version web) ----------
-const APP_VERSION='2026-12-03.2';
+const APP_VERSION='2026-12-09.1';
 async function checkUpdate(){if(!/github\.io$/.test(location.hostname))return;
   try{const r=await fetch(location.pathname,{cache:'reload'});const t=await r.text();const m=t.match(/APP_VERSION='([^']+)'/);
     if(m&&m[1]!==APP_VERSION){if($('sheet').classList.contains('on')||$('menu').classList.contains('on')){setTimeout(checkUpdate,30000);return}location.reload()}}catch(_){}}
