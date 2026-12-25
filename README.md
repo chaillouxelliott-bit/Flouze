@@ -5,7 +5,8 @@
 Une appli simple pour faire ses comptes au quotidien.
 
 - Plusieurs comptes (courant, Livret A, LDDS, LEP, PEL…) avec leur solde
-- Solde actuel et solde prévu à la fin du mois
+- Solde actuel (tout ce qui est passé jusqu'à aujourd'hui) et solde prévu la veille de la paie, budgets compris
+- Le mois va de la paie du 26 au 25, veille de la paie suivante
 - Dépenses par catégorie, camembert et comparaison avec le mois dernier
 - Budgets par jour, par semaine ou par mois, avec date de début et de fin
 - Opérations répétées chaque mois (salaire, loyer, abonnements, virements automatiques)
