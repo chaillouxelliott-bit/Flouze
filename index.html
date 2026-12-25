@@ -74,6 +74,7 @@ h2{font-size:20px;margin:0 0 10px;font-weight:600}
 .bar{height:10px;background:var(--soft);border-radius:999px;overflow:hidden;margin:6px 0 4px}.bar i{display:block;height:100%;border-radius:999px}
 .mnav{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:6px}.mnav b{min-width:9em;text-align:center;text-transform:capitalize;font-weight:600}.mnav button{min-width:40px;padding:0;background:var(--soft)}
 .empty{text-align:center;color:var(--mut);padding:20px 10px}
+.bgrid.sv2{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.sv2 .br{font-size:20px}.sv2 .bn{white-space:normal;line-height:1.25;overflow-wrap:anywhere}.sv2 .bn .dot{flex:none}
 /* menu + */
 #menu{position:fixed;inset:0;z-index:20;display:none}#menu.on{display:block}
 #menu .pop{position:absolute;right:max(4vw,14px);top:calc(70px + env(safe-area-inset-top));background:var(--card);border-radius:20px;padding:8px;min-width:250px;box-shadow:0 20px 50px -10px rgba(0,0,0,.4)}
@@ -265,9 +266,16 @@ function icon(t){const ty=TY(t),c=ty.ep?'#10b981':t==='especes'?'#ffb627':'#6c63
 
 // ---------- projection dans le temps ----------
 const recDay=r=>r.k==='rev'&&r.c==='salaire'?PD:(r.day||1); // le salaire tombe toujours le 26
-function recDates(k){const s=pStart(k),e=pEnd(k),cms=[...new Set([s.slice(0,7),e.slice(0,7)])],out=[];
+const occM=t=>t.o||t.d.slice(0,7);
+const salOcc=d=>+d.slice(8)<=10?shiftM(d.slice(0,7),-1):d.slice(0,7); // une paie reçue le 2 janvier est celle du 26 décembre
+const recDate=(r,cm)=>cm+'-'+pad(Math.min(recDay(r),mDays(cm)));
+function findOcc(r,cm){let f=null;eachTx(t=>{if(t.r===r.id&&occM(t)===cm)f=t});return f}
+// paie déjà prévue automatiquement qui correspond à une paie saisie à la main
+function sameSal(t){const o=salOcc(t.d);return cfg.recur.find(r=>r.k==='rev'&&r.c==='salaire'&&r.acc===t.acc&&Math.abs(r.a-t.a)<=.3*r.a&&(r.start||'')<=o&&!(r.end&&r.end<t.d))}
+function linkSal(t,r){const o=salOcc(t.d),old=findOcc(r,o);if(old){if(old.d<=today&&old.d!==recDate(r,o))return false;const f=findTx(old.id);M(f.k).tx.splice(f.i,1);mark(f.k)}t.r=r.id;t.o=o;return true}
+function recDates(k){const s=pStart(k),e=pEnd(k),cms=[...new Set([s.slice(0,7),e.slice(0,7)])],out=[],done=new Set();eachTx(t=>{if(t.r)done.add(t.r+'|'+occM(t))});
   cfg.recur.forEach(r=>cms.forEach(cm=>{const d=cm+'-'+pad(Math.min(recDay(r),mDays(cm)));if(d<s||d>e||(r.start||'')>cm||(r.end&&r.end<d))return;
-    const mo=months[cm]||{tx:[],skip:[]};if(mo.skip.includes(r.id)||mo.tx.some(t=>t.r===r.id)||!acc(r.acc)||(r.to&&!acc(r.to)))return;out.push({r,d,cm})}));return out}
+    const mo=months[cm]||{tx:[],skip:[]};if(mo.skip.includes(r.id)||done.has(r.id+'|'+cm)||!acc(r.acc)||(r.to&&!acc(r.to)))return;out.push({r,d,cm})}));return out}
 function recOcc(k){if(k<=curM)return[];return recDates(k).map(({r,d,cm})=>({id:'v-'+r.id+'-'+cm,virtual:1,acc:r.acc,to:r.to,k:r.k,a:+r.a,c:r.c,l:r.l||'',d,r:r.id}))}
 const txOfMonth=k=>periodTx(k).concat(recOcc(k));
 let memo=new Map();
@@ -343,10 +351,10 @@ function renderAcc(a){const p=proj(a),ty=TY(a.type);
    <div class="hmn"><button data-mv="-1" aria-label="Mois précédent">‹</button><b>${esc(mName(vm))}</b><button data-mv="1" aria-label="Mois suivant">›</button>${vm!==curM?'<button class="today" data-today>Aujourd\'hui</button>':''}<div style="width:100%;text-align:center;font-size:13px;color:#b9d3df">du ${esc(dMini(pStart(vm)))} au ${esc(dMini(pEnd(vm)))}</div></div>
    <div class="center" style="margin-top:12px">${top}<div id="note"></div></div></header>
    <main class="app"><div class="up">
-   <div id="bstrip">${budStrip(a)}</div>${vm===curM?adviceCard(a,p):''}
+${vue==='simple'?`<div id="bstrip">${simpleView(a)}</div>`:`<div id="bstrip">${budStrip(a)}</div>${vm===curM?adviceCard(a,p):''}
    <div class="tabs" role="group"><button data-t="ops" aria-pressed="${tab!=='dep'}">Opérations</button><button data-t="dep" aria-pressed="${tab==='dep'}">Graphiques</button></div>
    <div class="card" id="tabc"></div>
-   ${tab==='dep'?timeline(a):''}</div></main>`;
+   ${tab==='dep'?timeline(a):''}<button id="vsimple" style="width:100%;min-height:50px">Affichage simple</button>`}</div></main>`;
   $('back').onclick=()=>{location.hash='comptes'};$('plus').onclick=()=>openMenu(a);if($('bal'))$('bal').onclick=()=>sheetAcc(a);
   if($('cover'))$('cover').onclick=e=>sheetTx(acc(e.target.dataset.from),'dep',null,{a:e.target.dataset.a,to:a.id});
   const v=$('view');
@@ -355,8 +363,9 @@ function renderAcc(a){const p=proj(a),ty=TY(a.type);
   const td=v.querySelector('[data-today]');if(td)td.onclick=()=>{vm=curM;renderAcc(a)};
   v.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;renderAcc(a)});
   v.querySelectorAll('.card:not(#tabc):not(#opsc) [data-op]').forEach(b=>b.onclick=()=>openOp(b.dataset.op,a));
-  const c=$('tabc');c.innerHTML=tab==='dep'?tabDep(a):opsList(a);
-  $('bstrip').onclick=e=>{const bu=e.target.closest('[data-bud]');if(bu){sheetBudView(a,cfg.budgets.find(b=>b.id===bu.dataset.bud));return}if(e.target.closest('#newbud'))sheetBud(a,null)};
+  const setV=x=>{vue=x;try{localStorage.setItem('flouze-vue',x)}catch(_){}renderAcc(a);window.scrollTo(0,0)};if($('vfull'))$('vfull').onclick=()=>setV('complet');if($('vsimple'))$('vsimple').onclick=()=>setV('simple');
+  $('bstrip').onclick=e=>{const ca=e.target.closest('[data-cat]');if(ca){sheetCat(a,ca.dataset.cat);return}const bu=e.target.closest('[data-bud]');if(bu){sheetBudView(a,cfg.budgets.find(b=>b.id===bu.dataset.bud));return}if(e.target.closest('#newbud'))sheetBud(a,null)};
+  note();const c=$('tabc');if(!c)return;c.innerHTML=tab==='dep'?tabDep(a):opsList(a);
   c.onclick=e=>{const dm=e.target.closest('[data-dm]');if(dm){depMode=dm.dataset.dm;try{localStorage.setItem('flouze-depmode',depMode)}catch(_){}focusG=null;renderAcc(a);return}const g=e.target.closest('[data-g]');if(g){const id=g.dataset.g;if(g.closest('svg'))focusG=focusG===id?null:id;else{openG.has(id)?openG.delete(id):openG.add(id);focusG=openG.has(id)?id:null}renderAcc(a);return}
     const op=e.target.closest('[data-op]');if(op){openOp(op.dataset.op,a);return}
     const vo=e.target.closest('[data-vop]');if(vo){const[r,k]=vo.dataset.vop.split('|');sheetRec(r,k);return}
@@ -395,7 +404,27 @@ function tabDep(a){const fut=vm>curM;const byC={},plan={};let tot=0,ptot=0;
   return`${tot?`<div class="seg" role="group" aria-label="Regrouper les dépenses" style="margin-bottom:10px"><button type="button" data-dm="g" aria-pressed="${depMode!=='c'}">Par famille</button><button type="button" data-dm="c" aria-pressed="${depMode==='c'}">Par catégorie</button></div>`:''}<div class="mut" style="text-align:center;margin-bottom:2px">Toutes les dépenses de ${esc(mName(vm))}${ptot?' · dont '+eur(ptot,0)+' à venir':''}${flow(a,vm).bud>0?'<br>+ '+eur(flow(a,vm).bud,0)+' de budget pas encore dépensé = <b>'+eur(tot+flow(a,vm).bud,0)+'</b>':''}${pAny?`<br><span style="font-size:12px">↑ ↓ = par rapport à ${esc(mName(pk).split(' ')[0])} (${eur(Object.values(pG).reduce((x,y)=>x+y,0),0)} au total)</span>`:''}</div>
    <svg class="pie ${focusG&&byK[focusG]?'f':''}" viewBox="-110 -110 220 220" role="img" aria-label="Camembert des dépenses par ${depMode==='c'?'catégorie':'famille'}">${svg}</svg>
    ${list||`<div class="empty">Aucune dépense ce mois-ci.<br><button id="newdep" style="margin-top:10px">+ Nouvelle dépense</button></div>`}`}
-function budStrip(a){const bs=cfg.budgets.filter(b=>b.acc===a.id);const k=vm,isCur=k===curM,kEnd=pEnd(k);
+let vue='simple';try{vue=localStorage.getItem('flouze-vue')==='complet'?'complet':'simple'}catch(_){}
+const catKey=(t,a)=>t.k==='dep'?'d:'+(CAT[t.c]?t.c:'?'):t.k==='rev'?'rev':t.acc===a.id?'out':'in';
+function catInfo(key){if(key==='rev')return{n:"Rentrées",c:'#0f9a6c'};if(key==='out')return{n:'Virements envoyés',c:'#5eead4'};if(key==='in')return{n:'Virements reçus',c:'#5eead4'};const c=CAT[key.slice(2)];return c?{n:c.n,c:c.c}:{n:'Autre',c:'#94a3b8'}}
+const catOps=(a,key)=>txOfMonth(vm).filter(t=>(t.acc===a.id||t.to===a.id)&&t.d>=a.since&&catKey(t,a)===key);
+function simpleView(a){const bs=budCards(a),done=new Set(cfg.budgets.filter(b=>b.acc===a.id).map(b=>'d:'+b.cat)),by={};
+  txOfMonth(vm).forEach(t=>{if((t.acc!==a.id&&t.to!==a.id)||t.d<a.since)return;const k=catKey(t,a);if(done.has(k))return;const x=by[k]||(by[k]={v:0,n:0,f:0});x.v+= +t.a;x.n++;if(t.virtual||t.d>today)x.f+= +t.a});
+  const rank=k=>k==='rev'?0:k[0]==='d'?1:2,ks=Object.keys(by).sort((x,y)=>rank(x)-rank(y)||by[y].v-by[x].v);
+  const tiles=ks.map(k=>{const x=by[k],c=catInfo(k);return`<button class="bc" data-cat="${esc(k)}" style="--c:${c.c}"><span class="bn"><i class="dot" style="background:${c.c}"></i>${esc(c.n)}</span><span class="br num ${k==='rev'||k==='in'?'pos':''}">${k==='rev'||k==='in'?'+ ':''}${eur(x.v)}</span><span class="mut" style="font-size:12px">${x.f>=x.v-.005?'à venir':x.f>0?'dont '+eur(x.f,0)+' à venir':'déjà passé'}${x.n>1?' · '+x.n+' opérations':''}</span></button>`}).join('');
+  return`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><h2 style="margin:0">Budgets et dépenses</h2><button id="newbud" style="min-height:36px;font-size:14px">+ Budget</button></div>
+   ${bs||tiles?`<div class="bgrid sv2">${bs}${tiles}</div><p class="mut" style="margin:10px 0 0;text-align:center">Touche une catégorie pour voir toutes ses dépenses.</p>`:`<div class="empty">Rien en ${esc(mName(vm))} pour l'instant.<br>Ajoute une dépense avec le bouton +.</div>`}</div>
+   <button id="vfull" style="width:100%;min-height:50px">Affichage complet</button>`}
+function sheetCat(a,key){const c=catInfo(key),l=catOps(a,key),isF=t=>t.virtual||t.d>today,fut=l.filter(isF).sort((x,y)=>x.d.localeCompare(y.d)),past=l.filter(t=>!isF(t)).sort((x,y)=>y.d.localeCompare(x.d)),sum=x=>x.reduce((s,t)=>s+ +t.a,0);
+  const part=(n,x)=>x.length?`<div class="mut" style="display:flex;justify-content:space-between;font-weight:600;margin-top:12px"><span>${n} · ${x.length}</span><span class="num">${eur(sum(x))}</span></div>${x.map(t=>opRow(t,a)).join('')}`:'';
+  openSheet(`${shHead(`<i class="dot" style="display:inline-block;background:${c.c}"></i> ${esc(c.n)}`)}<p class="mut" style="margin:-4px 0 0">Du ${esc(dMini(pStart(vm)))} au ${esc(dMini(pEnd(vm)))}</p><div class="br num">${eur(sum(l))}</div>
+   <div id="scl">${part('À venir',fut)}${part('Déjà passées',past)}</div>${key[0]==='d'&&key!=='d:?'?'<button class="pri go" id="scadd">+ Ajouter une dépense ici</button>':''}`,s=>{s.querySelector('[data-close]').onclick=closeSheet;
+    if($('scadd'))$('scadd').onclick=()=>sheetTx(a,'dep',null,{c:key.slice(2)});
+    $('scl').onclick=e=>{const op=e.target.closest('[data-op]');if(op){openOp(op.dataset.op,a);return}const vo=e.target.closest('[data-vop]');if(vo){const[r,k]=vo.dataset.vop.split('|');sheetRec(r,k)}}})}
+function budStrip(a){const bs=cfg.budgets.filter(b=>b.acc===a.id),cards=budCards(a);
+  return`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><h2 style="margin:0">Mes budgets</h2><button id="newbud" style="min-height:36px;font-size:14px">+ Budget</button></div>
+   ${bs.length?`<div class="bgrid">${cards}</div>`:'<div class="empty" style="padding:8px">Crée un budget (ex. Courses : 150 € par semaine) pour voir ici ce qu\'il te reste.</div>'}</div>`}
+function budCards(a){const bs=cfg.budgets.filter(b=>b.acc===a.id);const k=vm,isCur=k===curM,kEnd=pEnd(k);
   const cards=bs.map(b=>{const c=CAT[b.cat]||{n:'?',c:'#999'},mA=monthAmt(b,k),ref=isCur?today:kEnd;
     if((b.from&&b.from>ref)||(b.to&&bTo(b)<(isCur?today:pStart(k))))return`<button class="bc" data-bud="${esc(b.id)}" style="--c:${c.c};opacity:.6"><span class="bn"><i class="dot" style="background:${c.c}"></i>${esc(c.n)}</span><span class="br num" style="font-size:18px">${e0(b.a)} / ${b.per==='j'?'jour':b.per==='s'?'sem.':'mois'}</span><span class="mut" style="font-size:12px">${b.from&&b.from>ref?'Commence le '+esc(dShort(b.from)):'Terminé le '+esc(dShort(b.to))}</span></button>`;const spentM=txOfMonth(k).reduce((s,t)=>s+(t.k==='dep'&&t.acc===a.id&&t.c===b.cat?+t.a:0),0);
     let lim=mA,sp=spentM,per=isCur?'ce mois':'en '+mName(k).split(' ')[0];
@@ -405,8 +434,7 @@ function budStrip(a){const bs=cfg.budgets.filter(b=>b.acc===a.id);const k=vm,isC
       <span class="br num ${over?'neg':''}">${over?'− '+eur(-left,0):eur(left,0)}</span><span class="mut" style="font-size:12px">${over?'de dépassement':'restants'} ${per}</span>
       <span class="bar" style="margin:6px 0 2px"><i style="width:${pc}%;background:${over?'var(--neg)':c.c}"></i></span>
       <span class="mut num" style="font-size:12px">${eur(sp,0)} / ${e0(lim)}</span>${isCur&&b.per!=='m'?`<span class="mut num" style="font-size:12px">mois : ${eur(spentM,0)} / ${e0(mA)}</span>`:''}</button>`}).join('');
-  return`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><h2 style="margin:0">Mes budgets</h2><button id="newbud" style="min-height:36px;font-size:14px">+ Budget</button></div>
-   ${bs.length?`<div class="bgrid">${cards}</div>`:'<div class="empty" style="padding:8px">Crée un budget (ex. Courses : 150 € par semaine) pour voir ici ce qu\'il te reste.</div>'}</div>`}
+  return cards}
 function tabBud(a){const bs=cfg.budgets.filter(b=>b.acc===a.id);
   if(!bs.length)return`<div class="empty">Pas encore de budget.<br>Ex. Courses : 150 € par semaine.<br><button class="pri" id="newbud" style="margin-top:12px">+ Nouveau budget</button></div>`;
   const k=vm,kEnd=pEnd(k),isCur=k===curM;
@@ -452,7 +480,7 @@ function openOp(id,a){const f=findTx(id);if(!f)return;if(f.t.k==='vir')sheetTx(a
 function sheetTx(a,kind,tx,pre){const others=cfg.accounts.filter(x=>x.id!==a.id);
   const st=tx?{a:tx.a,d:tx.d,c:tx.c||null,to:tx.to||null,l:tx.l||'',rec:!!tx.r&&cfg.recur.some(r=>r.id===tx.r)}
     :{a:pre?.a||'',d:today,c:pre?.c||(kind==='rev'?'salaire':null),to:pre?.to||null,l:'',rec:false,manual:!!pre?.c};
-  st.g=st.to?'__acc':st.c?(CC(st.c)?.g||null):null;st.when=st.d>today?'later':'paid';st.end=tx&&tx.r?(cfg.recur.find(r=>r.id===tx.r)?.end||''):'';
+  const isRec=!!(tx&&st.rec);st.g=st.to?'__acc':st.c?(CC(st.c)?.g||null):null;st.when=st.d>today?'later':'paid';st.end=tx&&tx.r?(cfg.recur.find(r=>r.id===tx.r)?.end||''):'';
   const draw=()=>{const quick=[[1,'Demain'],[3,'Dans 3 j'],[7,'Dans 7 j'],[10,'Dans 10 j'],[30,'Dans 1 mois']];const isVir=st.g==='__acc';
     const LG=kind==='rev'?RGROUPS:GROUPS;let cats;
     {cats=`<div class="chips">${LG.map(g=>`<button type="button" class="chip" data-gr="${g.id}" aria-pressed="${st.g===g.id}"><i style="background:${g.c}"></i>${esc(g.n)}</button>`).join('')}${kind==='dep'&&others.length?`<button type="button" class="chip" data-gr="__acc" aria-pressed="${isVir}"><i style="background:#5eead4"></i>⇄ Vers un de mes comptes</button>`:''}</div>`;
@@ -468,7 +496,7 @@ function sheetTx(a,kind,tx,pre){const others=cfg.accounts.filter(x=>x.id!==a.id)
      <span class="lab">Catégorie${st.guessed&&st.c?' <b style="color:var(--pos);font-weight:600">· devinée d\'après la note</b>':''}</span>${cats}
      <label class="chk"><input type="checkbox" id="sr" ${st.rec?'checked':''}> Tous les mois (le ${recDay({k:kind,c:st.c,day:+st.d.slice(8)})})</label>
      ${st.rec?`<span class="lab">Jusqu'au (facultatif)</span><input type="date" id="se" value="${esc(st.end||'')}">`:''}
-     <button class="pri go" id="ok">${tx?'Enregistrer':'Ajouter'}</button>${tx?`<button class="del" id="rm">Supprimer${tx.r&&cfg.recur.some(r=>r.id===tx.r)?' seulement celle-ci':''}</button>${tx.r&&cfg.recur.some(r=>r.id===tx.r)?'<button class="del" id="rmall">Supprimer et arrêter tous les mois</button>':''}`:''}<p class="mut" id="err" style="text-align:center"></p>`;
+     ${isRec&&st.rec?'<button class="pri go" id="once">Enregistrer juste cette fois</button><button id="ok" style="width:100%;margin-top:8px;min-height:50px">Enregistrer pour tous les mois</button>':`<button class="pri go" id="ok">${tx?'Enregistrer':'Ajouter'}</button>`}${tx&&!tx.nw?`<button class="del" id="rm">Supprimer${tx.r&&cfg.recur.some(r=>r.id===tx.r)?' seulement celle-ci':''}</button>${tx.r&&cfg.recur.some(r=>r.id===tx.r)?'<button class="del" id="rmall">Supprimer et arrêter tous les mois</button>':''}`:''}<p class="mut" id="err" style="text-align:center"></p>`;
     const s=$('sin');s.querySelector('[data-close]').onclick=closeSheet;
     $('sa').oninput=e=>st.a=e.target.value;$('sl').oninput=e=>{st.l=e.target.value;if(st.manual||st.g==='__acc')return;clearTimeout(st.tm);const gen=sheetGen;st.tm=setTimeout(()=>{if(gen!==sheetGen||!$('sheet').classList.contains('on'))return;const g=guessCat(st.l,kind);if(g&&g!==st.c){st.c=g;st.g=CC(g).g;st.guessed=true;const pos=$('sl').selectionStart;draw();const i=$('sl');i.focus();try{i.setSelectionRange(pos,pos)}catch(_){}}},250)};$('sr').onchange=e=>{st.rec=e.target.checked;draw()};if($('se'))$('se').onchange=e=>st.end=e.target.value;
     $('sd').onchange=e=>{if(e.target.value){st.d=e.target.value;st.when=st.d>today?'later':'paid';draw()}};
@@ -479,18 +507,25 @@ function sheetTx(a,kind,tx,pre){const others=cfg.accounts.filter(x=>x.id!==a.id)
     s.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{st.to=b.dataset.to;draw()});
     const ad=s.querySelector('[data-addc]');if(ad)ad.onclick=()=>{st.adding=true;draw();setTimeout(()=>$('nc')?.focus(),30)};
     if($('ncok')){const addC=()=>{const n=$('nc').value.trim().slice(0,40);if(!n)return;const g=LG.find(x=>x.id===st.g);if(!g)return;const id=(kind==='rev'?'r':'c')+nid();g.cats.push(kind==='rev'?[id,n]:[id,n,0]);ensure();mark('cfg');st.c=id;st.manual=true;st.guessed=false;st.adding=false;draw();toast('Catégorie « '+n+' » ajoutée')};$('ncok').onclick=addC;$('nc').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();addC()}}}
-    $('ok').onclick=()=>{const amt=parseA(st.a),isV=kind==='dep'&&st.g==='__acc';if(!(amt>0)){$('err').textContent='Indique un montant.';return}
+    const save=once=>{const amt=parseA(st.a),isV=kind==='dep'&&st.g==='__acc';if(!(amt>0)){$('err').textContent='Indique un montant.';return}
       if(isV&&!st.to){$('err').textContent='Choisis le compte.';return}if(!isV&&!st.c){$('err').textContent='Choisis une catégorie.';return}
       const k=st.d.slice(0,7),day=+st.d.slice(8),od=tx?tx.d:null,fields=isV?{k:'vir',to:st.to,c:null}:{k:kind,c:st.c,to:null};let t;
       if(tx){const f=findTx(tx.id);if(f){M(f.k).tx.splice(f.i,1);mark(f.k)}t=Object.assign(tx,{a:amt,d:st.d,l:st.l.trim()},fields)}else t=Object.assign({id:nid(),acc:a.id,a:amt,d:st.d,l:st.l.trim()},fields);
-      if(!t.to)delete t.to;if(!t.c)delete t.c;
-      if(st.rec){let r=t.r&&cfg.recur.find(x=>x.id===t.r);if(!r){r={id:nid(),start:k};cfg.recur.push(r);t.r=r.id}Object.assign(r,{acc:t.acc,k:t.k,a:amt,c:t.c||null,to:t.to||null,l:t.l,day:recDay({k:t.k,c:t.c,day:od===t.d&&r.day?r.day:day}),end:st.end||''});mark('cfg')}
-      else if(t.r){cfg.recur=cfg.recur.filter(x=>x.id!==t.r);delete t.r;mark('cfg')}
-      if(t.r&&od&&od.slice(0,7)!==k){const ok=od.slice(0,7),r=cfg.recur.find(x=>x.id===t.r);
-        if(r&&pOf(ok+'-'+pad(Math.min(recDay(r),mDays(ok))))===pOf(t.d)&&!M(ok).skip.includes(r.id)){M(ok).skip.push(r.id);mark(ok)}}
+      delete t.nw;if(!t.to)delete t.to;if(!t.c)delete t.c;
+      const sal=t.k==='rev'&&t.c==='salaire';let linked=false;
+      if(once){t.o=t.o||od.slice(0,7)}
+      else if(st.rec){const had=t.r&&cfg.recur.find(x=>x.id===t.r);let r=had,o0=t.o||od?.slice(0,7);
+        if(!r&&sal){const x=sameSal(t);if(x&&linkSal(t,x)){r=x;linked=true}}
+        if(!r){r={id:nid(),start:sal?salOcc(t.d):k};cfg.recur.push(r);t.r=r.id}
+        Object.assign(r,{acc:t.acc,k:t.k,a:amt,c:t.c||null,to:t.to||null,l:t.l,day:recDay({k:t.k,c:t.c,day:od===t.d&&r.day?r.day:day}),end:st.end||''});mark('cfg');
+        if(sal)t.o=had?o0:salOcc(t.d);
+        else if(od!==t.d){delete t.o;if(o0&&o0!==k&&pOf(recDate(r,o0))===pOf(t.d)&&!M(o0).skip.includes(r.id)){M(o0).skip.push(r.id);mark(o0)}}}
+      else if(t.r){cfg.recur=cfg.recur.filter(x=>x.id!==t.r);delete t.r;delete t.o;mark('cfg')}
+      else if(!tx&&sal){const x=sameSal(t);if(x)linked=linkSal(t,x)}
       M(k).tx.push(t);mark(k);
-      closeSheet();route();toast(tx?'Modifié':isV?`${eur(amt)} → ${acc(t.to).name}`:`${eur(amt)} ${t.d>today?'prévus le '+dShort(t.d):'ajoutés'}`,tx?null:t.id)};
-    if(tx)$('rm').onclick=()=>{delTx(tx.id);closeSheet();route()};
+      closeSheet();route();if(linked){toast('Compté comme ta paie du 26, pas en plus',t.id);return}toast(tx?(once?'Modifié pour cette fois':'Modifié'):isV?`${eur(amt)} → ${acc(t.to).name}`:`${eur(amt)} ${t.d>today?'prévus le '+dShort(t.d):'ajoutés'}`,tx?null:t.id)};
+    $('ok').onclick=()=>save(false);if($('once'))$('once').onclick=()=>save(true);
+    if($('rm'))$('rm').onclick=()=>{delTx(tx.id);closeSheet();route()};
     if($('rmall'))$('rmall').onclick=()=>{stopRec(tx.r);delTx(tx.id);closeSheet();route();toast('Supprimé, et ne reviendra plus')}};
   $('sheet').classList.add('on');draw();if(!tx)setTimeout(()=>$('sa')?.focus(),60)}
 function stopRec(id){cfg.recur=cfg.recur.filter(r=>r.id!==id);for(const k in months){const before=months[k].tx.length;months[k].tx=months[k].tx.filter(t=>!(t.r===id&&t.d>today));if(months[k].tx.length!==before)mark(k)}mark('cfg')}
@@ -498,11 +533,13 @@ function sheetRec(id,k){const r=cfg.recur.find(x=>x.id===id);if(!r)return;const 
   const inst=periodTx(curM).find(t=>t.r===id);
   openSheet(`${shHead(r.k==='vir'?'Virement automatique':'Opération répétée')}<p style="margin:0"><b>${esc(lab)}</b></p><p class="mut" style="margin:2px 0 14px">${eur(r.a)} le ${esc(recDay(r))} de chaque mois${r.end?' jusqu\'au '+esc(dShort(r.end)):''}</p>
    ${k?`<button id="skip" style="width:100%;margin-bottom:8px">Supprimer seulement celle du ${esc(dMini(k+'-'+pad(Math.min(recDay(r),mDays(k)))))}</button>`:''}
-   ${inst?`<button id="edit" style="width:100%;margin-bottom:8px">Modifier (${esc(mName(curM))})</button>`:''}
+   ${k?`<button class="pri" id="occ" style="width:100%;margin-bottom:8px">Changer la date ou le montant</button>`:''}
+   ${inst&&!k?`<button id="edit" style="width:100%;margin-bottom:8px">Modifier (${esc(mName(curM))})</button>`:''}
    <button class="del" id="stop" style="border:1.5px solid var(--neg)">Arrêter${r.k==='vir'?' ce virement automatique':' la répétition'}</button>
    <p class="mut" style="text-align:center;margin-top:10px">Arrêter supprime les prochaines échéances. Celles déjà passées restent dans l'historique.</p>`,s=>{
     s.querySelector('[data-close]').onclick=closeSheet;
-    if($('skip'))$('skip').onclick=()=>{const mo=M(k);if(!mo.skip.includes(id))mo.skip.push(id);mo.tx=mo.tx.filter(t=>!(t.r===id&&t.d>today));mark(k);closeSheet();route();toast('Supprimé pour cette fois')};
+    if($('occ'))$('occ').onclick=()=>{closeSheet();const t={id:nid(),nw:1,acc:r.acc,k:r.k,a:r.a,c:r.c,l:r.l||'',d:recDate(r,k),r:r.id,o:k};if(r.to)t.to=r.to;sheetTx(acc(r.acc),r.k==='rev'?'rev':'dep',t)};
+    if($('skip'))$('skip').onclick=()=>{const mo=M(k);if(!mo.skip.includes(id))mo.skip.push(id);mark(k);closeSheet();route();toast('Supprimé pour cette fois')};
     if($('edit'))$('edit').onclick=()=>{closeSheet();sheetTx(acc(inst.acc),inst.k==='rev'?'rev':'dep',inst)};
     $('stop').onclick=()=>{stopRec(id);closeSheet();route();toast(r.k==='vir'?'Virement automatique arrêté':'Répétition arrêtée')}})}
 
@@ -548,7 +585,7 @@ function renderSettings(){
   $('bkfile').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!d.cfg||!Array.isArray(d.cfg.accounts)||typeof d.months!=='object')throw 0;restoreData=d;bkMsg=''}catch(_){restoreData=null;bkMsg='Ce fichier n\'est pas une sauvegarde de l\'appli.'}renderSettings()};r.readAsText(f)};
   if($('rsok'))$('rsok').onclick=()=>{const d=restoreData;restoreData=null;for(const k in months)if(!(k in d.months)){months[k]={tx:[],skip:[]};mark(k)}
     cfg=d.cfg;months={};for(const k in d.months)months[k]={tx:Array.isArray(d.months[k].tx)?d.months[k].tx:[],skip:Array.isArray(d.months[k].skip)?d.months[k].skip:[]};
-    ['accounts','budgets','recur'].forEach(k=>{if(!Array.isArray(cfg[k]))cfg[k]=[]});ensure();mark('cfg');for(const k in months)mark(k);bkMsg='Sauvegarde restaurée.';renderSettings()};
+    ['accounts','budgets','recur'].forEach(k=>{if(!Array.isArray(cfg[k]))cfg[k]=[]});ensure();mark('cfg');materialize();for(const k in months)mark(k);bkMsg='Sauvegarde restaurée.';renderSettings()};
   if($('rsno'))$('rsno').onclick=()=>{restoreData=null;renderSettings()};
   document.querySelectorAll('[data-fd]').forEach(b=>b.onclick=()=>{cfg.fond=b.dataset.fd;mark('cfg');applyFond();renderSettings()});
   $('seuil').onchange=e=>{const v=parseA(e.target.value);cfg.seuil=v>=0?v:150;ensure();mark('cfg');toast('Alerte : sous '+e0(SEUIL))};
@@ -687,9 +724,9 @@ function sheetAcc(a){const st={type:a?a.type:'courant',name:a?a.name:'',confirm:
       cfg.accounts=cfg.accounts.filter(x=>x!==a);cfg.budgets=cfg.budgets.filter(b=>b.acc!==a.id);cfg.recur=cfg.recur.filter(r=>r.acc!==a.id&&r.to!==a.id);mark('cfg');closeSheet();location.hash='comptes';route()}};
   $('sheet').classList.add('on');draw();setTimeout(()=>$(a?'ab':'an')?.focus(),60)}
 
-function delTx(id){const f=findTx(id);if(!f)return;M(f.k).tx.splice(f.i,1);if(f.t.r&&!M(f.k).skip.includes(f.t.r))M(f.k).skip.push(f.t.r);mark(f.k);lastDel={k:f.k,t:f.t};toast('Supprimé',null,true)}
+function delTx(id){const f=findTx(id);if(!f)return;M(f.k).tx.splice(f.i,1);if(f.t.r){const o=occM(f.t);if(!M(o).skip.includes(f.t.r))M(o).skip.push(f.t.r);mark(o)}mark(f.k);lastDel={k:f.k,t:f.t};toast('Supprimé',null,true)}
 function toast(msg,addId,isDel){$('tmsg').textContent=msg;const u=$('undo');u.style.display=addId||isDel?'':'none';
-  u.onclick=()=>{if(addId){const f=findTx(addId);if(f){M(f.k).tx.splice(f.i,1);mark(f.k)}}else if(isDel&&lastDel){M(lastDel.k).tx.push(lastDel.t);const sk=M(lastDel.k).skip;if(lastDel.t.r)M(lastDel.k).skip=sk.filter(x=>x!==lastDel.t.r);mark(lastDel.k);lastDel=null}$('toast').style.display='none';route()};
+  u.onclick=()=>{if(addId){const f=findTx(addId);if(f){M(f.k).tx.splice(f.i,1);mark(f.k)}}else if(isDel&&lastDel){M(lastDel.k).tx.push(lastDel.t);if(lastDel.t.r){const o=occM(lastDel.t);M(o).skip=M(o).skip.filter(x=>x!==lastDel.t.r);mark(o)}mark(lastDel.k);lastDel=null}$('toast').style.display='none';materialize();route()};
   $('toast').style.display='flex';clearTimeout(window._tu);window._tu=setTimeout(()=>$('toast').style.display='none',5000)}
 
 // ---------- opérations répétées ----------
@@ -697,7 +734,7 @@ function materialize(){const ch=new Set();
   // rattrape aussi les mois où l'appli n'a pas été ouverte
   let k=cfg.lastP&&cfg.lastP<curM?shiftM(cfg.lastP,1):curM;const ks=[];for(;k<=curM&&ks.length<36;k=shiftM(k,1))ks.push(k);
   if(cfg.lastP!==curM){cfg.lastP=curM;ch.add('cfg')}
-  ks.forEach(p=>recDates(p).forEach(({r,d,cm})=>{const t={id:nid(),acc:r.acc,k:r.k,a:r.a,c:r.c,l:r.l||'',d,r:r.id};if(r.to)t.to=r.to;M(cm).tx.push(t);ch.add(cm)}));
+  ks.forEach(p=>recDates(p).forEach(({r,d,cm})=>{const t={id:nid(),acc:r.acc,k:r.k,a:r.a,c:r.c,l:r.l||'',d,r:r.id,o:cm};if(r.to)t.to=r.to;M(cm).tx.push(t);ch.add(cm)}));
   ch.forEach(mark)}
 
 // ---------- enregistrement ----------
@@ -725,7 +762,7 @@ function subscribe(){if(unsub){try{unsub()}catch(_){}unsub=null}
 window.addEventListener('hashchange',()=>{tab='ops';vm=curM;openG.clear();focusG=null;showAll=false;route();window.scrollTo(0,0)});
 $('view').innerHTML='<div class="head"><div class="center"><small>Chargement…</small></div></div>';
 // ---------- mise à jour automatique (version web) ----------
-const APP_VERSION='2026-12-25.1';
+const APP_VERSION='2026-12-25.2';
 async function checkUpdate(){if(!/github\.io$/.test(location.hostname))return;
   try{const r=await fetch(location.pathname,{cache:'reload'});const t=await r.text();const m=t.match(/APP_VERSION='([^']+)'/);
     if(m&&m[1]!==APP_VERSION){if($('sheet').classList.contains('on')||$('menu').classList.contains('on')){setTimeout(checkUpdate,30000);return}location.reload()}}catch(_){}}

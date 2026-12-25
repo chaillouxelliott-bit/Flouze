@@ -8,6 +8,8 @@ Une appli simple pour faire ses comptes au quotidien.
 - Solde actuel (tout ce qui est passé jusqu'à aujourd'hui) et solde prévu la veille de la paie, budgets compris
 - Le mois va de la paie du 26 au 25, veille de la paie suivante
 - Dépenses par catégorie, camembert et comparaison avec le mois dernier
+- Affichage simple par catégorie (toucher une catégorie montre ses dépenses) ou affichage complet
+- Changer la date ou le montant d'une échéance juste une fois, ou pour tous les mois
 - Budgets par jour, par semaine ou par mois, avec date de début et de fin
 - Opérations répétées chaque mois (salaire, loyer, abonnements, virements automatiques)
 - Projection dans le temps, y compris l'évolution de l'épargne sur 12 mois
