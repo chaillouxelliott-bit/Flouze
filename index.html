@@ -75,6 +75,7 @@ h2{font-size:20px;margin:0 0 10px;font-weight:600}
 .mnav{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:6px}.mnav b{min-width:9em;text-align:center;text-transform:capitalize;font-weight:600}.mnav button{min-width:40px;padding:0;background:var(--soft)}
 .empty{text-align:center;color:var(--mut);padding:20px 10px}
 .bgrid.sv2{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.sv2 .br{font-size:20px}.sv2 .bn{white-space:normal;line-height:1.25;overflow-wrap:anywhere}.sv2 .bn .dot{flex:none}
+.calc .l{display:flex;justify-content:space-between;gap:10px;padding:4px 0}
 /* menu + */
 #menu{position:fixed;inset:0;z-index:20;display:none}#menu.on{display:block}
 #menu .pop{position:absolute;right:max(4vw,14px);top:calc(70px + env(safe-area-inset-top));background:var(--card);border-radius:20px;padding:8px;min-width:250px;box-shadow:0 20px 50px -10px rgba(0,0,0,.4)}
@@ -278,6 +279,10 @@ function recDates(k){const s=pStart(k),e=pEnd(k),cms=[...new Set([s.slice(0,7),e
     const mo=months[cm]||{tx:[],skip:[]};if(mo.skip.includes(r.id)||done.has(r.id+'|'+cm)||!acc(r.acc)||(r.to&&!acc(r.to)))return;out.push({r,d,cm})}));return out}
 function recOcc(k){if(k<=curM)return[];return recDates(k).map(({r,d,cm})=>({id:'v-'+r.id+'-'+cm,virtual:1,acc:r.acc,to:r.to,k:r.k,a:+r.a,c:r.c,l:r.l||'',d,r:r.id}))}
 const txOfMonth=k=>periodTx(k).concat(recOcc(k));
+// affichage : une paie reçue en avance est montrée dans le mois qu'elle paie (le solde, lui, suit la vraie date)
+const payP=t=>t.k==='rev'&&t.c==='salaire'&&t.r&&!t.virtual?pOf(occM(t)+'-'+PD):null;
+const early=t=>{const p=payP(t);return p&&t.d<pStart(p)?p:null};
+function txShow(k){const l=txOfMonth(k).filter(t=>{const p=payP(t);return!p||p===k});eachTx(t=>{if(payP(t)===k&&!l.includes(t))l.push(t)});return l}
 let memo=new Map();
 function flow(a,k){const key=a.id+'|f|'+k;if(memo.has(key))return memo.get(key);
   let rin=0,dout=0,vin=0,vout=0,bud=0;const by={};
@@ -290,6 +295,8 @@ function endBal(a,k){const key=a.id+'|e|'+k;if(memo.has(key))return memo.get(key
   else if(k===curM)v=proj(a).fin;
   else{const f=flow(a,k);v=endBal(a,shiftM(k,-1))+f.rin+f.vin-f.dout-f.vout-f.bud}
   memo.set(key,v);return v}
+// solde au premier jour du mois affiché (le 26, paie comprise)
+function startBal(a,k){return txOfMonth(k).reduce((s,t)=>s+(t.d<=pStart(k)&&t.d>=a.since?eff(t,a.id):0),endBal(a,shiftM(k,-1)))}
 const kfmt=v=>Math.abs(v)>=1000?(v/1000).toLocaleString('fr-FR',{maximumFractionDigits:1})+' k':Math.round(v)+'';
 
 // ---------- catégorie devinée ----------
@@ -345,7 +352,8 @@ function renderAcc(a){const p=proj(a),ty=TY(a.type);
   const upcoming=[];eachTx(t=>{if((t.acc===a.id||t.to===a.id)&&t.d>today&&t.d<=addD(today,31))upcoming.push(t)});upcoming.sort((x,y)=>x.d.localeCompare(y.d));
   const plaf=ty.p?`<div style="max-width:260px;margin:12px auto 0"><div class="minibar" style="background:rgba(255,255,255,.15)"><i style="width:${Math.min(100,Math.max(0,p.bal)/ty.p*100)}%;background:#5eead4"></i></div><span style="font-size:13px;color:#b9d3df">Plafond ${esc(ty.n)} : ${e0(ty.p)}</span></div>`:'';
   const end=vm===curM?p.fin:endBal(a,vm),endLab=(vm>=curM?'Prévu le ':'Solde du ')+dMini(pEnd(vm))+', veille de la paie';
-  const top=`<small>Solde actuel</small><div class="big num ${p.bal<0?'n':''}" id="bal" style="cursor:pointer" title="Corriger le solde">${eur(p.bal)}</div>${ty.ep?plaf:''}
+  const isNow=vm===curM,big=isNow?p.bal:startBal(a,vm);
+  const top=`<small>${isNow?'Solde actuel':'Solde le '+esc(dMini(pStart(vm)))+(vm>curM?', paie comprise':'')}</small><div class="big num ${big<0?'n':''}" id="bal" style="cursor:pointer" title="Corriger le solde">${eur(big)}</div>${ty.ep?plaf:''}
     <div class="fin">${esc(endLab)}<b class="num ${end<0?'n':''}">${eur(end)}</b></div>`;
   $('view').innerHTML=`<header class="head"><div class="bar1"><button class="hb" id="back" aria-label="Retour aux comptes">‹ Comptes</button><h1>${esc(a.name)}</h1><button class="plus" id="plus" aria-label="Ajouter">+</button></div>
    <div class="hmn"><button data-mv="-1" aria-label="Mois précédent">‹</button><b>${esc(mName(vm))}</b><button data-mv="1" aria-label="Mois suivant">›</button>${vm!==curM?'<button class="today" data-today>Aujourd\'hui</button>':''}<div style="width:100%;text-align:center;font-size:13px;color:#b9d3df">du ${esc(dMini(pStart(vm)))} au ${esc(dMini(pEnd(vm)))}</div></div>
@@ -355,7 +363,7 @@ ${vue==='simple'?`<div id="bstrip">${simpleView(a)}</div>`:`<div id="bstrip">${b
    <div class="tabs" role="group"><button data-t="ops" aria-pressed="${tab!=='dep'}">Opérations</button><button data-t="dep" aria-pressed="${tab==='dep'}">Graphiques</button></div>
    <div class="card" id="tabc"></div>
    ${tab==='dep'?timeline(a):''}<button id="vsimple" style="width:100%;min-height:50px">Affichage simple</button>`}</div></main>`;
-  $('back').onclick=()=>{location.hash='comptes'};$('plus').onclick=()=>openMenu(a);if($('bal'))$('bal').onclick=()=>sheetAcc(a);
+  $('back').onclick=()=>{location.hash='comptes'};$('plus').onclick=()=>openMenu(a);if($('bal'))$('bal').onclick=()=>isNow?sheetAcc(a):toast('Pour corriger le solde, touche « Aujourd\'hui »');
   if($('cover'))$('cover').onclick=e=>sheetTx(acc(e.target.dataset.from),'dep',null,{a:e.target.dataset.a,to:a.id});
   const v=$('view');
   v.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>{vm=shiftM(vm,+b.dataset.mv);focusG=null;renderAcc(a)});
@@ -377,7 +385,7 @@ ${vue==='simple'?`<div id="bstrip">${simpleView(a)}</div>`:`<div id="bstrip">${b
 function opRow(t,a){const out=t.k==='dep'||(t.k==='vir'&&t.acc===a.id);let lab,col;
   if(t.k==='dep'){const c=CAT[t.c];lab=c?c.n:'Dépense';col=c?c.c:'#999'}else if(t.k==='rev'){lab=revN(t.c);col=RCAT[t.c]?.c||'#0f9a6c'}else{lab=t.acc===a.id?'Vers '+(acc(t.to)?.name||'?'):'De '+(acc(t.acc)?.name||'?');col='#5eead4'}
   const prev=t.virtual||t.d>today;
-  return`<button class="row" ${t.virtual?`data-vop="${esc(t.r)}|${esc(t.d.slice(0,7))}"`:`data-op="${esc(t.id)}"`}>${t.r&&prev?REC_ICO:`<i class="dot" style="background:${col}"></i>`}<div><div>${esc(t.l||lab)}${t.r?`<span class="tag${prev?' rec':''}">tous les mois</span>`:''}${prev?'<span class="tag">prévu</span>':''}</div><div class="mut">${esc(dShort(t.d))}${t.l?' · '+esc(lab):''}</div></div><span class="num ${out?'':'pos'}">${out?'−':'+'} ${eur(t.a)}</span></button>`}
+  return`<button class="row" ${t.virtual?`data-vop="${esc(t.r)}|${esc(t.d.slice(0,7))}"`:`data-op="${esc(t.id)}"`}>${t.r&&prev?REC_ICO:`<i class="dot" style="background:${col}"></i>`}<div><div>${esc(t.l||lab)}${t.r?`<span class="tag${prev?' rec':''}">tous les mois</span>`:''}${prev?'<span class="tag">prévu</span>':''}${early(t)?`<span class="tag">reçu en avance, paie de ${esc(mName(early(t)).split(' ')[0])}</span>`:''}</div><div class="mut">${esc(dShort(t.d))}${t.l?' · '+esc(lab):''}</div></div><span class="num ${out?'':'pos'}">${out?'−':'+'} ${eur(t.a)}</span></button>`}
 const REC_ICO='<span class="rico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12V9a3 3 0 0 1 3-3h13l-3-3M20 12v3a3 3 0 0 1-3 3H4l3 3"/></svg></span>';
 function arc(a0,a1,r){const P=a=>[Math.sin(a)*r,-Math.cos(a)*r],[x0,y0]=P(a0),[x1,y1]=P(a1);return`M0 0L${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1-a0>Math.PI?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}Z`}
 let depMode='g';try{depMode=localStorage.getItem('flouze-depmode')==='c'?'c':'g'}catch(_){}
@@ -407,12 +415,19 @@ function tabDep(a){const fut=vm>curM;const byC={},plan={};let tot=0,ptot=0;
 let vue='simple';try{vue=localStorage.getItem('flouze-vue')==='complet'?'complet':'simple'}catch(_){}
 const catKey=(t,a)=>t.k==='dep'?'d:'+(CAT[t.c]?t.c:'?'):t.k==='rev'?'rev':t.acc===a.id?'out':'in';
 function catInfo(key){if(key==='rev')return{n:"Rentrées",c:'#0f9a6c'};if(key==='out')return{n:'Virements envoyés',c:'#5eead4'};if(key==='in')return{n:'Virements reçus',c:'#5eead4'};const c=CAT[key.slice(2)];return c?{n:c.n,c:c.c}:{n:'Autre',c:'#94a3b8'}}
-const catOps=(a,key)=>txOfMonth(vm).filter(t=>(t.acc===a.id||t.to===a.id)&&t.d>=a.since&&catKey(t,a)===key);
+const seen=(t,a)=>(t.acc===a.id||t.to===a.id)&&(t.d>=a.since||payP(t)===vm);
+const catOps=(a,key)=>txShow(vm).filter(t=>seen(t,a)&&catKey(t,a)===key);
+function calcCard(a){let sal=0,rev=0,dep=0,vir=0;const l=txShow(vm).filter(t=>seen(t,a));if(!l.length)return'';
+  l.forEach(t=>{const v=+t.a||0;if(t.k==='rev')t.c==='salaire'?sal+=v:rev+=v;else if(t.k==='dep')dep+=v;else vir+=eff(t,a.id)});
+  const bud=vm>=curM?flow(a,vm).bud:0,net=sal+rev-dep+vir-bud,end=vm===curM?proj(a).fin:endBal(a,vm),adv=txOfMonth(vm).reduce((x,t)=>{const q=payP(t);return x+(q&&q>vm&&t.acc===a.id&&t.d>=a.since?+t.a:0)},0),st=end-net-adv;
+  const L=(n,v,sg)=>`<div class="l"><span>${n}</span><span class="num ${v<-.005?'neg':''}">${sg&&v>0?'+ ':''}${eur(Math.abs(v)<.005?0:v)}</span></div>`,T=(n,v)=>`<div class="l" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:700"><span>${n}</span><span class="num ${v<-.005?'neg':'pos'}">${eur(Math.abs(v)<.005?0:v)}</span></div>`;
+  return`<div class="card calc"><h2>Le calcul de ${esc(mName(vm).split(' ')[0])}</h2>${sal?L('Salaire',sal,1):''}${rev?L('Autres rentrées',rev,1):''}${dep?L('Dépenses',-dep):''}${bud?L('Budget pas encore dépensé',-bud):''}${vir?L('Virements entre comptes',vir,1):''}${T('Résultat du mois',net)}
+   <div style="height:8px"></div>${L(sal?'Argent avant la paie':'Argent au début du mois',st,1)}${adv?L('Paie suivante, reçue en avance',adv,1):''}${T((vm<curM?'Solde le ':'Prévu le ')+esc(dMini(pEnd(vm))),end)}</div>`}
 function simpleView(a){const bs=budCards(a),done=new Set(cfg.budgets.filter(b=>b.acc===a.id).map(b=>'d:'+b.cat)),by={};
-  txOfMonth(vm).forEach(t=>{if((t.acc!==a.id&&t.to!==a.id)||t.d<a.since)return;const k=catKey(t,a);if(done.has(k))return;const x=by[k]||(by[k]={v:0,n:0,f:0});x.v+= +t.a;x.n++;if(t.virtual||t.d>today)x.f+= +t.a});
+  txShow(vm).forEach(t=>{if(!seen(t,a))return;const k=catKey(t,a);if(done.has(k))return;const x=by[k]||(by[k]={v:0,n:0,f:0});x.v+= +t.a;x.n++;if(t.virtual||t.d>today)x.f+= +t.a});
   const rank=k=>k==='rev'?0:k[0]==='d'?1:2,ks=Object.keys(by).sort((x,y)=>rank(x)-rank(y)||by[y].v-by[x].v);
   const tiles=ks.map(k=>{const x=by[k],c=catInfo(k);return`<button class="bc" data-cat="${esc(k)}" style="--c:${c.c}"><span class="bn"><i class="dot" style="background:${c.c}"></i>${esc(c.n)}</span><span class="br num ${k==='rev'||k==='in'?'pos':''}">${k==='rev'||k==='in'?'+ ':''}${eur(x.v)}</span><span class="mut" style="font-size:12px">${x.f>=x.v-.005?'à venir':x.f>0?'dont '+eur(x.f,0)+' à venir':'déjà passé'}${x.n>1?' · '+x.n+' opérations':''}</span></button>`}).join('');
-  return`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><h2 style="margin:0">Budgets et dépenses</h2><button id="newbud" style="min-height:36px;font-size:14px">+ Budget</button></div>
+  return`${calcCard(a)}<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><h2 style="margin:0">Budgets et dépenses</h2><button id="newbud" style="min-height:36px;font-size:14px">+ Budget</button></div>
    ${bs||tiles?`<div class="bgrid sv2">${bs}${tiles}</div><p class="mut" style="margin:10px 0 0;text-align:center">Touche une catégorie pour voir toutes ses dépenses.</p>`:`<div class="empty">Rien en ${esc(mName(vm))} pour l'instant.<br>Ajoute une dépense avec le bouton +.</div>`}</div>
    <button id="vfull" style="width:100%;min-height:50px">Affichage complet</button>`}
 function sheetCat(a,key){const c=catInfo(key),l=catOps(a,key),isF=t=>t.virtual||t.d>today,fut=l.filter(isF).sort((x,y)=>x.d.localeCompare(y.d)),past=l.filter(t=>!isF(t)).sort((x,y)=>y.d.localeCompare(x.d)),sum=x=>x.reduce((s,t)=>s+ +t.a,0);
@@ -449,7 +464,7 @@ function tabOps(a){const l=txOfMonth(vm).filter(t=>(t.acc===a.id||t.to===a.id)&&
   return`<div class="mut" style="text-align:center;margin-bottom:6px">${esc(mName(vm))}</div>
   ${l.length?sh.map(t=>opRow(t,a)).join(''):'<div class="empty">Aucune opération.</div>'}${l.length>12?`<button id="all" style="width:100%;margin-top:8px">${showAll?'Voir moins':'Tout voir ('+l.length+')'}</button>`:''}`}
 
-function opsList(a){const l=txOfMonth(vm).filter(t=>(t.acc===a.id||t.to===a.id)&&t.d>=a.since).sort((x,y)=>y.d.localeCompare(x.d));
+function opsList(a){const l=txShow(vm).filter(t=>seen(t,a)).sort((x,y)=>y.d.localeCompare(x.d));
   const isF=t=>t.virtual||t.d>today,fut=l.filter(isF).sort((x,y)=>x.d.localeCompare(y.d)),past=l.filter(t=>!isF(t));
   const sgn=t=>(t.k==='dep'||(t.k==='vir'&&t.acc===a.id))?-(+t.a):+t.a,sum=ts=>ts.reduce((s,t)=>s+sgn(t),0);
   const head=(txt,ts)=>{const s=sum(ts);return`<div style="display:flex;justify-content:space-between;gap:10px;margin:12px 0 0;font-size:14px;font-weight:600;color:var(--mut)"><span>${txt} · ${ts.length}</span><span class="num ${s<0?'':'pos'}">${s<0?'−':'+'} ${eur(Math.abs(s))}</span></div>`};
@@ -762,7 +777,7 @@ function subscribe(){if(unsub){try{unsub()}catch(_){}unsub=null}
 window.addEventListener('hashchange',()=>{tab='ops';vm=curM;openG.clear();focusG=null;showAll=false;route();window.scrollTo(0,0)});
 $('view').innerHTML='<div class="head"><div class="center"><small>Chargement…</small></div></div>';
 // ---------- mise à jour automatique (version web) ----------
-const APP_VERSION='2026-12-25.2';
+const APP_VERSION='2026-12-25.5';
 async function checkUpdate(){if(!/github\.io$/.test(location.hostname))return;
   try{const r=await fetch(location.pathname,{cache:'reload'});const t=await r.text();const m=t.match(/APP_VERSION='([^']+)'/);
     if(m&&m[1]!==APP_VERSION){if($('sheet').classList.contains('on')||$('menu').classList.contains('on')){setTimeout(checkUpdate,30000);return}location.reload()}}catch(_){}}
