@@ -422,7 +422,7 @@ function calcCard(a){let sal=0,rev=0,dep=0,vir=0;const l=txShow(vm).filter(t=>se
   const bud=vm>=curM?flow(a,vm).bud:0,net=sal+rev-dep+vir-bud,end=vm===curM?proj(a).fin:endBal(a,vm),adv=txOfMonth(vm).reduce((x,t)=>{const q=payP(t);return x+(q&&q>vm&&t.acc===a.id&&t.d>=a.since?+t.a:0)},0),st=end-net-adv;
   const L=(n,v,sg)=>`<div class="l"><span>${n}</span><span class="num ${v<-.005?'neg':''}">${sg&&v>0?'+ ':''}${eur(Math.abs(v)<.005?0:v)}</span></div>`,T=(n,v)=>`<div class="l" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:700"><span>${n}</span><span class="num ${v<-.005?'neg':'pos'}">${eur(Math.abs(v)<.005?0:v)}</span></div>`;
   return`<div class="card calc"><h2>Le calcul de ${esc(mName(vm).split(' ')[0])}</h2>${sal?L('Salaire',sal,1):''}${rev?L('Autres rentrées',rev,1):''}${dep?L('Dépenses',-dep):''}${bud?L('Budget pas encore dépensé',-bud):''}${vir?L('Virements entre comptes',vir,1):''}${T('Résultat du mois',net)}
-   <div style="height:8px"></div>${L(sal?'Argent avant la paie':'Argent au début du mois',st,1)}${adv?L('Paie suivante, reçue en avance',adv,1):''}${T((vm<curM?'Solde le ':'Prévu le ')+esc(dMini(pEnd(vm))),end)}</div>`}
+   <div style="height:8px"></div>${L('Reporté de '+esc(mName(shiftM(vm,-1)).split(' ')[0]),st,1)}${adv?L('Paie suivante, reçue en avance',adv,1):''}${T((vm<curM?'Solde le ':'Prévu le ')+esc(dMini(pEnd(vm))),end)}</div>`}
 function simpleView(a){const bs=budCards(a),done=new Set(cfg.budgets.filter(b=>b.acc===a.id).map(b=>'d:'+b.cat)),by={};
   txShow(vm).forEach(t=>{if(!seen(t,a))return;const k=catKey(t,a);if(done.has(k))return;const x=by[k]||(by[k]={v:0,n:0,f:0});x.v+= +t.a;x.n++;if(t.virtual||t.d>today)x.f+= +t.a});
   const rank=k=>k==='rev'?0:k[0]==='d'?1:2,ks=Object.keys(by).sort((x,y)=>rank(x)-rank(y)||by[y].v-by[x].v);
@@ -492,10 +492,11 @@ const shHead=t=>`<div class="sh"><h2>${t}</h2><button class="x" data-close aria-
 function findTx(id){for(const k in months){const i=months[k].tx.findIndex(t=>t.id===id);if(i>=0)return{k,i,t:months[k].tx[i]}}return null}
 function openOp(id,a){const f=findTx(id);if(!f)return;if(f.t.k==='vir')sheetTx(acc(f.t.acc)||a,'dep',f.t);else sheetTx(a,f.t.k,f.t)}
 
-function sheetTx(a,kind,tx,pre){const others=cfg.accounts.filter(x=>x.id!==a.id);
+// le mois affiché décide de la date : hors du mois en cours, on part du 26 de ce mois
+function sheetTx(a,kind,tx,pre){const mk=tx?(payP(tx)||pOf(tx.d)):vm,now=mk===curM,d0=now?today:pStart(mk);const others=cfg.accounts.filter(x=>x.id!==a.id);
   const st=tx?{a:tx.a,d:tx.d,c:tx.c||null,to:tx.to||null,l:tx.l||'',rec:!!tx.r&&cfg.recur.some(r=>r.id===tx.r)}
-    :{a:pre?.a||'',d:today,c:pre?.c||(kind==='rev'?'salaire':null),to:pre?.to||null,l:'',rec:false,manual:!!pre?.c};
-  const isRec=!!(tx&&st.rec);st.g=st.to?'__acc':st.c?(CC(st.c)?.g||null):null;st.when=st.d>today?'later':'paid';st.end=tx&&tx.r?(cfg.recur.find(r=>r.id===tx.r)?.end||''):'';
+    :{a:pre?.a||'',d:d0,c:pre?.c||(kind==='rev'?'salaire':null),to:pre?.to||null,l:'',rec:false,manual:!!pre?.c};
+  const isRec=!!(tx&&st.rec);st.g=st.to?'__acc':st.c?(CC(st.c)?.g||null):null;st.when=st.d>d0?'later':'paid';st.end=tx&&tx.r?(cfg.recur.find(r=>r.id===tx.r)?.end||''):'';
   const draw=()=>{const quick=[[1,'Demain'],[3,'Dans 3 j'],[7,'Dans 7 j'],[10,'Dans 10 j'],[30,'Dans 1 mois']];const isVir=st.g==='__acc';
     const LG=kind==='rev'?RGROUPS:GROUPS;let cats;
     {cats=`<div class="chips">${LG.map(g=>`<button type="button" class="chip" data-gr="${g.id}" aria-pressed="${st.g===g.id}"><i style="background:${g.c}"></i>${esc(g.n)}</button>`).join('')}${kind==='dep'&&others.length?`<button type="button" class="chip" data-gr="__acc" aria-pressed="${isVir}"><i style="background:#5eead4"></i>⇄ Vers un de mes comptes</button>`:''}</div>`;
@@ -506,16 +507,16 @@ function sheetTx(a,kind,tx,pre){const others=cfg.accounts.filter(x=>x.id!==a.id)
      <div class="amt"><input id="sa" inputmode="decimal" placeholder="0" value="${esc(st.a)}" aria-label="Montant"><span>€</span></div>
      <input id="sl" value="${esc(st.l)}" placeholder="${kind==='rev'?'Note : ex. salaire novembre':isVir?'Note : ex. épargne du mois':'C\'était quoi ? Lidl, pharmacie, resto…'}" aria-label="Note" style="margin-bottom:12px">
      <div class="seg"><button type="button" data-w="paid" aria-pressed="${st.when==='paid'}">${kind==='rev'?'Déjà reçue':'Déjà payée'}</button><button type="button" data-w="later" aria-pressed="${st.when==='later'}">À venir</button></div>
-     ${st.when==='later'?`<div class="chips" style="margin-top:10px">${quick.map(([n,l])=>`<button type="button" class="chip" data-q="${n}" aria-pressed="${st.d===addD(today,n)}">${l}</button>`).join('')}</div>`:''}
-     <span class="lab">Date</span><input type="date" id="sd" value="${esc(st.d)}">${st.d<a.since?`<p class="mut" style="margin:6px 0 0">Avant l'ouverture du compte dans l'appli (${esc(dShort(a.since))}) : compté dans les statistiques, pas dans le solde.</p>`:''}
+     ${now&&st.when==='later'?`<div class="chips" style="margin-top:10px">${quick.map(([n,l])=>`<button type="button" class="chip" data-q="${n}" aria-pressed="${st.d===addD(today,n)}">${l}</button>`).join('')}</div>`:''}
+     <span class="lab">Date · <b style="color:var(--pos);font-weight:600">compte dans ${esc(mName(pOf(st.d)))}</b></span><input type="date" id="sd" value="${esc(st.d)}">${st.d<a.since?`<p class="mut" style="margin:6px 0 0">Avant l'ouverture du compte dans l'appli (${esc(dShort(a.since))}) : compté dans les statistiques, pas dans le solde.</p>`:''}
      <span class="lab">Catégorie${st.guessed&&st.c?' <b style="color:var(--pos);font-weight:600">· devinée d\'après la note</b>':''}</span>${cats}
      <label class="chk"><input type="checkbox" id="sr" ${st.rec?'checked':''}> Tous les mois (le ${recDay({k:kind,c:st.c,day:+st.d.slice(8)})})</label>
      ${st.rec?`<span class="lab">Jusqu'au (facultatif)</span><input type="date" id="se" value="${esc(st.end||'')}">`:''}
      ${isRec&&st.rec?'<button class="pri go" id="once">Enregistrer juste cette fois</button><button id="ok" style="width:100%;margin-top:8px;min-height:50px">Enregistrer pour tous les mois</button>':`<button class="pri go" id="ok">${tx?'Enregistrer':'Ajouter'}</button>`}${tx&&!tx.nw?`<button class="del" id="rm">Supprimer${tx.r&&cfg.recur.some(r=>r.id===tx.r)?' seulement celle-ci':''}</button>${tx.r&&cfg.recur.some(r=>r.id===tx.r)?'<button class="del" id="rmall">Supprimer et arrêter tous les mois</button>':''}`:''}<p class="mut" id="err" style="text-align:center"></p>`;
     const s=$('sin');s.querySelector('[data-close]').onclick=closeSheet;
     $('sa').oninput=e=>st.a=e.target.value;$('sl').oninput=e=>{st.l=e.target.value;if(st.manual||st.g==='__acc')return;clearTimeout(st.tm);const gen=sheetGen;st.tm=setTimeout(()=>{if(gen!==sheetGen||!$('sheet').classList.contains('on'))return;const g=guessCat(st.l,kind);if(g&&g!==st.c){st.c=g;st.g=CC(g).g;st.guessed=true;const pos=$('sl').selectionStart;draw();const i=$('sl');i.focus();try{i.setSelectionRange(pos,pos)}catch(_){}}},250)};$('sr').onchange=e=>{st.rec=e.target.checked;draw()};if($('se'))$('se').onchange=e=>st.end=e.target.value;
-    $('sd').onchange=e=>{if(e.target.value){st.d=e.target.value;st.when=st.d>today?'later':'paid';draw()}};
-    s.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{st.when=b.dataset.w;st.d=st.when==='later'?(st.d>today?st.d:addD(today,7)):(st.d>today?today:st.d);draw()});
+    $('sd').onchange=e=>{if(e.target.value){st.d=e.target.value;st.when=st.d>d0?'later':'paid';draw()}};
+    s.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{st.when=b.dataset.w;st.d=st.when==='later'?(st.d>d0?st.d:addD(d0,7)):(st.d>d0?d0:st.d);draw()});
     s.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{st.d=addD(today,+b.dataset.q);draw()});
     s.querySelectorAll('[data-gr]').forEach(b=>b.onclick=()=>{st.manual=true;st.guessed=false;st.g=b.dataset.gr;if(st.g==='__acc'){st.c=null;st.to=st.to||(others.find(o=>TY(o.type).ep)||others[0])?.id}else{st.to=null;const g=LG.find(x=>x.id===st.g);st.c=g.cats.length===1?g.cats[0][0]:(CC(st.c)?.g===st.g?st.c:null)}st.adding=false;draw()});
     s.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{st.manual=true;st.guessed=false;st.c=b.dataset.c;draw()});
@@ -777,7 +778,7 @@ function subscribe(){if(unsub){try{unsub()}catch(_){}unsub=null}
 window.addEventListener('hashchange',()=>{tab='ops';vm=curM;openG.clear();focusG=null;showAll=false;route();window.scrollTo(0,0)});
 $('view').innerHTML='<div class="head"><div class="center"><small>Chargement…</small></div></div>';
 // ---------- mise à jour automatique (version web) ----------
-const APP_VERSION='2026-12-25.5';
+const APP_VERSION='2026-12-25.6';
 async function checkUpdate(){if(!/github\.io$/.test(location.hostname))return;
   try{const r=await fetch(location.pathname,{cache:'reload'});const t=await r.text();const m=t.match(/APP_VERSION='([^']+)'/);
     if(m&&m[1]!==APP_VERSION){if($('sheet').classList.contains('on')||$('menu').classList.contains('on')){setTimeout(checkUpdate,30000);return}location.reload()}}catch(_){}}

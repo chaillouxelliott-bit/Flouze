@@ -9,6 +9,7 @@ Une appli simple pour faire ses comptes au quotidien.
 - Le mois va de la paie du 26 au 25, veille de la paie suivante
 - Dépenses par catégorie, camembert et comparaison avec le mois dernier
 - Le calcul du mois : salaire, dépenses, budget, virements, et l'argent d'avant la paie
+- Une dépense ajoutée depuis un autre mois que le mois en cours est datée du 26, premier jour de ce mois
 - Affichage simple par catégorie (toucher une catégorie montre ses dépenses) ou affichage complet
 - Changer la date ou le montant d'une échéance juste une fois, ou pour tous les mois
 - Budgets par jour, par semaine ou par mois, avec date de début et de fin
